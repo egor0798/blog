@@ -1,0 +1,95 @@
+# Placeholder Blog
+
+Тестовое задание: блог на **Next.js 16.5 (App Router, TypeScript)** с данными из [JSONPlaceholder](https://jsonplaceholder.typicode.com/).
+
+| URL                    | Что там                                                    |
+| ---------------------- | ---------------------------------------------------------- |
+| `/`                    | 12 постов со сниппетами, кнопка **Show More** (+12)        |
+| `/post-{id}`           | Полный текст поста, кнопка перехода к комментариям         |
+| `/post-{id}-comments`  | Комментарии + форма; новый комментарий сразу появляется    |
+
+Используемые эндпоинты: `GET /posts`, `GET /posts/{id}`, `GET /posts/{id}/comments`, `POST /posts/{id}/comments`.
+
+## Запуск
+
+```bash
+# Docker
+docker build -t placeholder-blog .
+docker run --rm -p 3000:3000 placeholder-blog
+# или
+docker compose up --build
+
+# Локально (Node.js 20.9+)
+npm ci
+npm run dev        # http://localhost:3000
+npm run build && npm start
+```
+
+Переменные окружения (необязательные):
+
+- `API_URL` — базовый адрес API (по умолчанию `https://jsonplaceholder.typicode.com`);
+- `SITE_URL` — публичный адрес сайта для `sitemap.xml` и canonical (в Docker: `--build-arg SITE_URL=https://example.com`).
+
+## Нестандартный роутинг
+
+Динамический сегмент App Router занимает сегмент **целиком**: `app/post-[id]/page.tsx` — это статический
+сегмент с буквальным именем `post-[id]`, а не параметр. Поэтому:
+
+1. Страницы лежат по внутренним путям `app/posts/[id]/page.tsx` и `app/posts/[id]/comments/page.tsx`.
+2. [`src/proxy.ts`](src/proxy.ts) (Proxy — бывший Middleware в Next.js 16) разбирает `/post-{id}` и
+   `/post-{id}-comments` регуляркой и делает **rewrite** на внутренний путь — URL в браузере не меняется.
+3. Все ссылки строятся одной функцией ([`src/lib/routes.ts`](src/lib/routes.ts)), формат URL описан в одном месте.
+
+Почему Proxy, а не `rewrites` в `next.config`:
+
+- **Честный 404.** С Cache Components ответ начинает стримиться со статусом 200 до того, как страница вызовет
+  `notFound()`. Поэтому существование поста проверяется в Proxy *до* рендера: `/post-999` → **404**,
+  а не «мягкий 404» с кодом 200. Список id кэшируется в памяти процесса (TTL 1 час), так что проверка
+  не ходит в API на каждый запрос; если API недоступен — проверка пропускается (fail-open).
+- **Один канонический адрес.** Прямой заход на внутренний `/posts/42` → `308` на `/post-42`
+  (плюс `<link rel="canonical">`). Через `redirects` в `next.config` это зацикливается: Next.js повторно
+  прогоняет переписанный путь через роутинг. Proxy тоже вызывается повторно, поэтому свой rewrite он
+  помечает заголовком и пропускает.
+
+| Запрос               | Ответ                      |
+| -------------------- | -------------------------- |
+| `/post-1`            | 200                        |
+| `/post-1-comments`   | 200                        |
+| `/post-101`          | 404 (поста нет в API)      |
+| `/post-abc`, `/post-0`, `/post-5-comment` | 404   |
+| `/posts/5`           | 308 → `/post-5`            |
+| `/posts/5/comments`  | 308 → `/post-5-comments`   |
+
+## Что сделано сверх ТЗ
+
+- **Cache Components / PPR.** Данные кэшируются директивой `'use cache'` + `cacheLife`/`cacheTag`.
+  Все 100 постов и 100 страниц комментариев пререндерятся при сборке (`generateStaticParams`),
+  у главной статический shell + стриминг ленты внутри `<Suspense>` со скелетоном.
+- **Show More через URL** (`/?page=N`). Это обычная ссылка: работает без JS, переживает перезагрузку,
+  ей можно поделиться, кнопка «Назад» с поста возвращает на ту же длину ленты. Каждая страница ленты
+  кэшируется отдельно — подгружаются только новые 12 постов. Индикатор загрузки — `useLinkStatus`.
+- **Форма комментария на Server Action** + `useActionState` + `useOptimistic`: комментарий появляется
+  мгновенно, серверная валидация с ошибками по полям, введённое не теряется при ошибке.
+  JSONPlaceholder не сохраняет данные (и всегда возвращает `id: 501`), поэтому новые комментарии
+  хранятся в состоянии клиента с собственным ключом. Благодаря `<Activity>` (Cache Components)
+  состояние переживает уход со страницы и возврат «Назад».
+- SEO: `generateMetadata`, canonical, `sitemap.xml` и `robots.txt` с публичными URL.
+- `not-found.tsx`, `error.tsx` с повтором, таймауты запросов, тёмная тема, `prefers-reduced-motion`, a11y-атрибуты.
+- Docker: multi-stage сборка, `output: "standalone"`, непривилегированный пользователь, `HEALTHCHECK`.
+
+## Структура
+
+```
+src/
+  proxy.ts                         — нестандартный роутинг, 404, канонические редиректы
+  app/
+    page.tsx                       — главная (лента)
+    posts/[id]/page.tsx            — пост            (публично: /post-{id})
+    posts/[id]/comments/page.tsx   — комментарии     (публично: /post-{id}-comments)
+    posts/[id]/comments/actions.ts — Server Action отправки комментария
+    sitemap.ts, robots.ts, not-found.tsx, error.tsx, layout.tsx
+  components/                      — лента, карточка, Show More, комментарии, скелетоны
+  lib/
+    api.ts                         — клиент JSONPlaceholder ('use cache')
+    routes.ts                      — построение и разбор URL
+```
