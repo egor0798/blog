@@ -1,11 +1,16 @@
 "use client";
 
-import { useActionState, useEffect, useOptimistic, useRef, useState } from "react";
+import { useActionState, useEffect, useOptimistic, useRef } from "react";
 import { addComment, type CommentFormState } from "@/app/posts/[id]/comments/actions";
+import {
+  removeLocalComment,
+  saveLocalComment,
+  useLocalComments,
+} from "@/lib/local-comments";
 import type { Comment } from "@/lib/types";
 import { Spinner } from "./spinner";
 
-type ThreadItem = Comment & { clientKey?: string; pending?: boolean };
+type ThreadItem = Comment & { clientKey?: string; createdAt?: number; pending?: boolean };
 
 const initialState: CommentFormState = { status: "idle" };
 
@@ -17,8 +22,9 @@ const initialState: CommentFormState = { status: "idle" };
  * - useOptimistic: комментарий появляется мгновенно (полупрозрачным),
  *   а после ответа API заменяется настоящим.
  * - JSONPlaceholder не сохраняет данные, поэтому добавленные комментарии
- *   живут в состоянии компонента. Благодаря Cache Components (<Activity>)
- *   состояние переживает переход на другую страницу и возврат назад.
+ *   сохраняются в localStorage (см. lib/local-comments.ts): переживают
+ *   перезагрузку и синхронизируются между вкладками. Свои комментарии
+ *   можно удалить.
  */
 export function CommentsThread({
   postId,
@@ -27,11 +33,12 @@ export function CommentsThread({
   postId: number;
   initialComments: Comment[];
 }) {
-  const [added, setAdded] = useState<ThreadItem[]>([]);
-  const [optimisticAdded, addOptimistic] = useOptimistic(
-    added,
-    (current, next: ThreadItem) => [...current, next],
+  const saved = useLocalComments(postId);
+  const [optimisticAdded, addOptimistic] = useOptimistic<ThreadItem[], ThreadItem>(
+    saved,
+    (current, next) => [...current, next],
   );
+  const scrollToNew = useRef(false);
 
   const [state, formAction, isPending] = useActionState(
     async (prev: CommentFormState, formData: FormData) => {
@@ -46,19 +53,23 @@ export function CommentsThread({
       });
       const result = await addComment(postId, prev, formData);
       if (result.status === "success") {
-        setAdded((current) => [...current, result.comment]);
+        scrollToNew.current = true;
+        saveLocalComment({ ...result.comment, createdAt: Date.now() });
       }
       return result;
     },
     initialState,
   );
 
+  // Прокручиваем к новому комментарию только после отправки,
+  // а не когда список подгрузился из localStorage при открытии страницы.
   const listEndRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (added.length > 0) {
+    if (scrollToNew.current) {
+      scrollToNew.current = false;
       listEndRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-  }, [added.length]);
+  }, [saved.length]);
 
   const items: ThreadItem[] = [...initialComments, ...optimisticAdded];
   const values = state.status === "error" ? state.values : undefined;
@@ -78,7 +89,14 @@ export function CommentsThread({
               comment.clientKey ? "border-accent/40" : "border-border"
             } ${comment.pending ? "opacity-60" : ""}`}
           >
-            <CommentView comment={comment} />
+            <CommentView
+              comment={comment}
+              onDelete={
+                comment.clientKey && !comment.pending
+                  ? () => removeLocalComment(postId, comment.clientKey!)
+                  : undefined
+              }
+            />
           </li>
         ))}
       </ol>
@@ -185,7 +203,22 @@ function Field({
   );
 }
 
-function CommentView({ comment }: { comment: ThreadItem }) {
+const relativeTime = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+function timeAgo(timestamp: number): string {
+  const seconds = Math.round((timestamp - Date.now()) / 1000);
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [
+    ["day", 86_400],
+    ["hour", 3_600],
+    ["minute", 60],
+  ];
+  for (const [unit, size] of units) {
+    if (Math.abs(seconds) >= size) return relativeTime.format(Math.round(seconds / size), unit);
+  }
+  return "just now";
+}
+
+function CommentView({ comment, onDelete }: { comment: ThreadItem; onDelete?: () => void }) {
   return (
     <article className="flex gap-4">
       <Avatar seed={comment.email} label={comment.name} />
@@ -194,9 +227,23 @@ function CommentView({ comment }: { comment: ThreadItem }) {
           <h3 className="font-medium first-letter:uppercase">{comment.name}</h3>
           <span className="truncate text-xs text-muted">{comment.email.toLowerCase()}</span>
           {comment.clientKey && (
-            <span className="rounded-full bg-accent/10 px-2 py-0.5 text-xs text-accent">
-              {comment.pending ? "sending…" : "just now"}
+            <span
+              className="rounded-full bg-accent/10 px-2 py-0.5 text-xs text-accent"
+              title="Saved in this browser — JSONPlaceholder doesn’t store new comments"
+            >
+              {comment.pending
+                ? "sending…"
+                : `you · ${comment.createdAt ? timeAgo(comment.createdAt) : "just now"}`}
             </span>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              className="ml-auto text-xs text-muted hover:text-red-600 dark:hover:text-red-400"
+            >
+              Delete
+            </button>
           )}
         </div>
         <p className="mt-2 whitespace-pre-line text-sm leading-relaxed first-letter:uppercase">

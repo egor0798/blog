@@ -71,8 +71,10 @@ npm run build && npm start
 - **Форма комментария на Server Action** + `useActionState` + `useOptimistic`: комментарий появляется
   мгновенно, серверная валидация с ошибками по полям, введённое не теряется при ошибке.
   JSONPlaceholder не сохраняет данные (и всегда возвращает `id: 501`), поэтому новые комментарии
-  хранятся в состоянии клиента с собственным ключом. Благодаря `<Activity>` (Cache Components)
-  состояние переживает уход со страницы и возврат «Назад».
+  сохраняются в **localStorage** ([`src/lib/local-comments.ts`](src/lib/local-comments.ts)):
+  переживают перезагрузку, синхронизируются между вкладками (событие `storage`), их можно удалить.
+  Хранилище подключено через `useSyncExternalStore` — без ошибок гидрации и без `useEffect`;
+  данные из хранилища валидируются, битые записи отбрасываются.
 - SEO: `generateMetadata`, canonical, `sitemap.xml` и `robots.txt` с публичными URL.
 - `not-found.tsx`, `error.tsx` с повтором, таймауты запросов, тёмная тема, `prefers-reduced-motion`, a11y-атрибуты.
 - Docker: multi-stage сборка, `output: "standalone"`, непривилегированный пользователь, `HEALTHCHECK`.
