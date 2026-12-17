@@ -4,7 +4,7 @@ import Link, { useLinkStatus } from "next/link";
 import { Spinner } from "./spinner";
 
 /**
- * Show More — ссылка, а не onClick-кнопка: progressive enhancement.
+ * Show More — ссылка, а не onClick-кнопка: состояние ленты живёт в URL.
  * `scroll={false}` оставляет пользователя на месте, `replace` не засоряет
  * историю промежуточными страницами ленты.
  */

@@ -19,11 +19,33 @@ docker run --rm -p 3000:3000 placeholder-blog
 # или
 docker compose up --build
 
-# Локально (Node.js 20.9+)
+# Локально (Node.js 24.15+)
 npm ci
-npm run dev        # http://localhost:3000
-npm run build && npm start
+npm run dev                # http://localhost:3000
+npm run build && npm run start:standalone   # продакшен-сборка, как в Docker
 ```
+
+## Тесты и CI
+
+```bash
+npm run lint
+npm run typecheck          # next typegen + tsc
+npm test                   # юнит-тесты (Vitest)
+npm run build && npm run test:e2e   # e2e (Playwright) против продакшен-сборки
+```
+
+- **Vitest** ([`*.test.ts`](src)) — разбор и построение URL, логика Proxy (через
+  `next/experimental/testing/server`: matcher, rewrite, 404, 308, защита от цикла), Server Action
+  (валидация, ошибки API, уникальные ключи), localStorage-хранилище (персистентность, битые данные,
+  лимит, синхронизация вкладок).
+- **Playwright** ([`e2e/`](e2e)) — коды ответов всех маршрутов, canonical и sitemap, Show More,
+  навигация лента → пост → комментарии → «Назад», отправка комментария, сохранение после перезагрузки,
+  удаление, синхронизация между вкладками. Два проекта: десктоп и мобильный. Локаторы `getByRole`,
+  потому что Cache Components держат прошлые страницы в DOM скрытыми (`<Activity>`).
+  Чтобы использовать установленный браузер вместо скачанного: `E2E_BROWSER_CHANNEL=msedge`.
+- **GitHub Actions** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) — три параллельных job:
+  lint + typecheck + unit; build + e2e (отчёт Playwright — артефактом); сборка Docker-образа и
+  smoke-тест контейнера (`/post-1` → 200, `/post-101` → 404, `/posts/1` → 308).
 
 Переменные окружения (необязательные):
 
@@ -65,7 +87,7 @@ npm run build && npm start
 - **Cache Components / PPR.** Данные кэшируются директивой `'use cache'` + `cacheLife`/`cacheTag`.
   Все 100 постов и 100 страниц комментариев пререндерятся при сборке (`generateStaticParams`),
   у главной статический shell + стриминг ленты внутри `<Suspense>` со скелетоном.
-- **Show More через URL** (`/?page=N`). Это обычная ссылка: работает без JS, переживает перезагрузку,
+- **Show More через URL** (`/?page=N`). Это обычная ссылка: состояние переживает перезагрузку,
   ей можно поделиться, кнопка «Назад» с поста возвращает на ту же длину ленты. Каждая страница ленты
   кэшируется отдельно — подгружаются только новые 12 постов. Индикатор загрузки — `useLinkStatus`.
 - **Форма комментария на Server Action** + `useActionState` + `useOptimistic`: комментарий появляется
