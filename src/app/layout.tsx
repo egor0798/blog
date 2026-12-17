@@ -3,6 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import { routes } from "@/lib/routes";
 import { SITE_URL } from "@/lib/site";
+import { THEME_SCRIPT } from "@/lib/theme";
+import { ThemeToggle } from "@/components/theme-toggle";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -26,13 +28,25 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
+    // suppressHydrationWarning: data-theme* на <html> выставляет inline-скрипт
+    // до гидрации — React должен принять DOM как есть (только этот элемент).
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col font-sans">
+        <a
+          href="#main"
+          className="sr-only z-20 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-3"
+        >
+          Skip to content
+        </a>
         <header className="sticky top-0 z-10 border-b border-border bg-background/80 backdrop-blur">
-          <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+          <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4">
             <Link
               href={routes.home()}
               className="flex items-center gap-2 font-semibold tracking-tight"
@@ -45,18 +59,25 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               </span>
               Placeholder Blog
             </Link>
-            <a
-              href="https://jsonplaceholder.typicode.com/"
-              target="_blank"
-              rel="noreferrer"
-              className="text-sm text-muted hover:text-foreground"
-            >
-              data: JSONPlaceholder ↗
-            </a>
+            <div className="flex items-center gap-4">
+              <a
+                href="https://jsonplaceholder.typicode.com/"
+                target="_blank"
+                rel="noreferrer"
+                className="hidden text-sm text-muted hover:text-foreground sm:inline"
+              >
+                data: JSONPlaceholder ↗
+              </a>
+              <ThemeToggle />
+            </div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-10">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-5xl flex-1 px-4 py-10 outline-none"
+        >
           {children}
         </main>
 

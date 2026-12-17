@@ -9,6 +9,7 @@
 | `/post-{id}-comments`  | Комментарии + форма; новый комментарий сразу появляется    |
 
 Используемые эндпоинты: `GET /posts`, `GET /posts/{id}`, `GET /posts/{id}/comments`, `POST /posts/{id}/comments`.
+Сверх ТЗ: `GET /users`, `GET /users/{id}`, `GET /posts?userId={id}` — для авторов.
 
 ## Запуск
 
@@ -37,10 +38,11 @@ npm run build && npm run test:e2e   # e2e (Playwright) против продак
 - **Vitest** ([`*.test.ts`](src)) — разбор и построение URL, логика Proxy (через
   `next/experimental/testing/server`: matcher, rewrite, 404, 308, защита от цикла), Server Action
   (валидация, ошибки API, уникальные ключи), localStorage-хранилище (персистентность, битые данные,
-  лимит, синхронизация вкладок).
+  лимит, синхронизация вкладок), скрипт темы (совпадает с логикой выбора, не падает без localStorage).
 - **Playwright** ([`e2e/`](e2e)) — коды ответов всех маршрутов, canonical и sitemap, Show More,
   навигация лента → пост → комментарии → «Назад», отправка комментария, сохранение после перезагрузки,
-  удаление, синхронизация между вкладками. Два проекта: десктоп и мобильный. Локаторы `getByRole`,
+  удаление, синхронизация между вкладками, тема без вспышки, авторы, skip-link, автоподгрузка ленты.
+  Два проекта: десктоп и мобильный. Локаторы `getByRole`,
   потому что Cache Components держат прошлые страницы в DOM скрытыми (`<Activity>`).
   Чтобы использовать установленный браузер вместо скачанного: `E2E_BROWSER_CHANNEL=msedge`.
 - **GitHub Actions** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) — три параллельных job:
@@ -98,7 +100,20 @@ npm run build && npm run test:e2e   # e2e (Playwright) против продак
   Хранилище подключено через `useSyncExternalStore` — без ошибок гидрации и без `useEffect`;
   данные из хранилища валидируются, битые записи отбрасываются.
 - SEO: `generateMetadata`, canonical, `sitemap.xml` и `robots.txt` с публичными URL.
-- `not-found.tsx`, `error.tsx` с повтором, таймауты запросов, тёмная тема, `prefers-reduced-motion`, a11y-атрибуты.
+- **Переключатель темы** light / dark / system без вспышки при загрузке: inline-скрипт в `<head>`
+  ([`src/lib/theme.ts`](src/lib/theme.ts)) выставляет `data-theme` на `<html>` до первой отрисовки.
+  Активная кнопка подсвечивается CSS по атрибуту, поэтому нет расхождений при гидрации. Режим
+  system следит за сменой темы ОС, выбор синхронизируется между вкладками, смена — плавным
+  кроссфейдом через View Transitions API. Без JS работает системная тема через медиазапрос.
+- **Авторы**: имя автора в ленте и на странице поста, страница автора `/authors/{id}` (профиль и все
+  его посты). Это обычный динамический маршрут — для контраста с нестандартным; несуществующий автор
+  тоже получает честный 404 из Proxy.
+- **View Transitions** (React `<ViewTransition>`): заголовок карточки «перетекает» в заголовок поста.
+  Чтобы пара сложилась, карточки предзагружают статичную страницу поста целиком (`prefetch`).
+- **Бесконечная прокрутка**: после первого нажатия Show More лента дальше подгружается сама при прокрутке
+  (`IntersectionObserver` + `router.replace` в `useTransition`). Первую порцию по-прежнему грузит кнопка из ТЗ.
+- **Доступность**: ссылка «Skip to content», `aria-pressed`, `aria-live`, `prefers-reduced-motion` отключает анимации.
+- `not-found.tsx`, `error.tsx` с повтором, таймауты запросов.
 - Docker: multi-stage сборка, `output: "standalone"`, непривилегированный пользователь, `HEALTHCHECK`.
 
 ## Структура
@@ -111,9 +126,12 @@ src/
     posts/[id]/page.tsx            — пост            (публично: /post-{id})
     posts/[id]/comments/page.tsx   — комментарии     (публично: /post-{id}-comments)
     posts/[id]/comments/actions.ts — Server Action отправки комментария
+    authors/[id]/page.tsx          — страница автора
     sitemap.ts, robots.ts, not-found.tsx, error.tsx, layout.tsx
-  components/                      — лента, карточка, Show More, комментарии, скелетоны
+  components/                      — лента, карточка, Show More, комментарии, тема, скелетоны
   lib/
     api.ts                         — клиент JSONPlaceholder ('use cache')
     routes.ts                      — построение и разбор URL
+    theme.ts                       — тема: скрипт до гидрации и логика выбора
+    local-comments.ts              — комментарии пользователя в localStorage
 ```

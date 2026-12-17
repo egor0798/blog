@@ -1,4 +1,4 @@
-import { getPostsPage, POSTS_PER_PAGE } from "@/lib/api";
+import { getAuthorNames, getPostsPage, POSTS_PER_PAGE } from "@/lib/api";
 import { routes } from "@/lib/routes";
 import { PostCard } from "./post-card";
 import { ShowMoreLink } from "./show-more-link";
@@ -16,7 +16,7 @@ export async function PostFeed({
   const { page: rawPage } = await searchParams;
 
   // Первая страница нужна в любом случае: из неё узнаём общее число постов.
-  const first = await getPostsPage(1);
+  const [first, authors] = await Promise.all([getPostsPage(1), getAuthorNames()]);
   const lastPage = Math.max(1, Math.ceil(first.total / POSTS_PER_PAGE));
   const page = Math.min(parsePage(rawPage), lastPage);
 
@@ -36,7 +36,7 @@ export async function PostFeed({
             className="animate-fade-in-up"
             style={{ animationDelay: `${(index % POSTS_PER_PAGE) * 30}ms` }}
           >
-            <PostCard post={post} />
+            <PostCard post={post} authorName={authors.get(post.userId)} />
           </li>
         ))}
       </ul>
@@ -46,7 +46,8 @@ export async function PostFeed({
           Showing {posts.length} of {first.total} posts
         </p>
         {page < lastPage ? (
-          <ShowMoreLink href={routes.homePage(page + 1)} />
+          // После первого ручного клика лента дальше подгружается сама при прокрутке.
+          <ShowMoreLink href={routes.homePage(page + 1)} autoLoad={page > 1} />
         ) : (
           <p className="text-sm text-muted">You’ve reached the end 🎉</p>
         )}

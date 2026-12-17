@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getAllPostIds, getComments, getPost } from "@/lib/api";
+import { ViewTransition } from "react";
+import { postTitleTransition } from "@/components/post-card";
+import { getAllPostIds, getComments, getPost, getUser } from "@/lib/api";
 import { parsePostId, routes } from "@/lib/routes";
 import { capitalize, toParagraphs, toSnippet } from "@/lib/text";
 
@@ -37,6 +39,7 @@ export default async function PostPage({ params }: PageProps<"/posts/[id]">) {
     getAllPostIds(),
   ]);
   if (!post) notFound();
+  const author = await getUser(post.userId).catch(() => null);
 
   const index = ids.indexOf(post.id);
   const prevId = index > 0 ? ids[index - 1] : null;
@@ -49,11 +52,20 @@ export default async function PostPage({ params }: PageProps<"/posts/[id]">) {
       </Link>
 
       <p className="mt-6 font-mono text-xs text-muted">
-        Post #{post.id} · author #{post.userId}
+        Post #{post.id} ·{" "}
+        {author ? (
+          <Link href={routes.author(author.id)} className="text-accent hover:underline">
+            {author.name}
+          </Link>
+        ) : (
+          <>author #{post.userId}</>
+        )}
       </p>
-      <h1 className="mt-2 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
-        {capitalize(post.title)}
-      </h1>
+      <ViewTransition name={postTitleTransition(post.id)} share="morph" default="none">
+        <h1 className="mt-2 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+          {capitalize(post.title)}
+        </h1>
+      </ViewTransition>
 
       <div className="mt-8 space-y-4 text-lg leading-relaxed">
         {toParagraphs(post.body).map((paragraph, i) => (

@@ -2,9 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { API_URL } from "@/lib/config";
 import {
   internalPath,
+  matchAuthorRoute,
   matchInternalRoute,
   matchPublicRoute,
   publicPath,
+  type PublicRoute,
 } from "@/lib/routes";
 
 /**
@@ -49,10 +51,23 @@ export async function proxy(request: NextRequest) {
   }
 
   const route = matchPublicRoute(pathname);
-  // Не наш формат (например /post-abc) — App Router сам отдаст 404.
-  if (!route) return NextResponse.next();
+  if (route) return rewritePost(request, route);
 
-  const ids = await getKnownPostIds();
+  // /authors/{id} — обычный динамический маршрут; Proxy только отдаёт
+  // честный 404 для несуществующего автора (та же проблема со стримингом).
+  if (pathname.startsWith("/authors")) {
+    const authorId = matchAuthorRoute(pathname);
+    if (authorId === null) return notFound(request); // /authors, /authors/abc
+    const ids = await getKnownIds("users");
+    return ids && !ids.has(authorId) ? notFound(request) : NextResponse.next();
+  }
+
+  // Не наш формат (например /post-abc) — App Router сам отдаст 404.
+  return NextResponse.next();
+}
+
+async function rewritePost(request: NextRequest, route: PublicRoute) {
+  const ids = await getKnownIds("posts");
   if (ids && !ids.has(route.id)) return notFound(request);
 
   const target = internalPath(route);
@@ -73,39 +88,48 @@ function notFound(request: NextRequest) {
 }
 
 export const config = {
-  // Proxy запускается только для URL постов, а не для статики и остальных страниц.
-  matcher: ["/:slug(post-[^/]+)", "/posts", "/posts/:path*"],
+  // Proxy запускается только для URL постов и авторов, а не для статики.
+  matcher: ["/:slug(post-[^/]+)", "/posts", "/posts/:path*", "/authors", "/authors/:path*"],
 };
 
 /* ------------------------------------------------------------------ */
 
+type Resource = "posts" | "users";
+
 const TTL_MS = 60 * 60 * 1000;
 
-let cache: { ids: Set<number>; expires: number } | null = null;
-let inflight: Promise<Set<number> | null> | null = null;
+const cache = new Map<Resource, { ids: Set<number>; expires: number }>();
+const inflight = new Map<Resource, Promise<Set<number> | null>>();
 
 /**
- * Множество существующих id постов (в памяти процесса, TTL 1 час).
+ * Множество существующих id (в памяти процесса, TTL 1 час).
+ * Одновременные запросы ждут один и тот же fetch.
  * Если API недоступен — возвращает последний известный список или null;
  * при null проверка пропускается (fail-open) и ошибку покажет сама страница.
  */
-async function getKnownPostIds(): Promise<Set<number> | null> {
-  if (cache && cache.expires > Date.now()) return cache.ids;
-  inflight ??= (async () => {
-    try {
-      const res = await fetch(`${API_URL}/posts`, {
-        signal: AbortSignal.timeout(3_000),
-      });
-      if (!res.ok) return cache?.ids ?? null;
-      const posts = (await res.json()) as { id: number }[];
-      const ids = new Set(posts.map((p) => p.id));
-      cache = { ids, expires: Date.now() + TTL_MS };
-      return ids;
-    } catch {
-      return cache?.ids ?? null;
-    } finally {
-      inflight = null;
-    }
-  })();
-  return inflight;
+async function getKnownIds(resource: Resource): Promise<Set<number> | null> {
+  const cached = cache.get(resource);
+  if (cached && cached.expires > Date.now()) return cached.ids;
+
+  let pending = inflight.get(resource);
+  if (!pending) {
+    pending = (async () => {
+      try {
+        const res = await fetch(`${API_URL}/${resource}`, {
+          signal: AbortSignal.timeout(3_000),
+        });
+        if (!res.ok) return cache.get(resource)?.ids ?? null;
+        const items = (await res.json()) as { id: number }[];
+        const ids = new Set(items.map((item) => item.id));
+        cache.set(resource, { ids, expires: Date.now() + TTL_MS });
+        return ids;
+      } catch {
+        return cache.get(resource)?.ids ?? null;
+      } finally {
+        inflight.delete(resource);
+      }
+    })();
+    inflight.set(resource, pending);
+  }
+  return pending;
 }

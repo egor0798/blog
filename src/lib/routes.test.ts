@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   internalPath,
+  matchAuthorRoute,
   matchInternalRoute,
   matchPublicRoute,
   parsePostId,
@@ -76,5 +77,16 @@ describe("parsePostId", () => {
     expect(parsePostId("1e3")).toBeNull();
     expect(parsePostId("abc")).toBeNull();
     expect(parsePostId("99999999999999999999")).toBeNull();
+  });
+});
+
+describe("authors", () => {
+  it("builds and matches author URLs", () => {
+    expect(routes.author(3)).toBe("/authors/3");
+    expect(matchAuthorRoute("/authors/3")).toBe(3);
+    expect(matchAuthorRoute("/authors/3/")).toBe(3);
+    expect(matchAuthorRoute("/authors")).toBeNull();
+    expect(matchAuthorRoute("/authors/abc")).toBeNull();
+    expect(matchAuthorRoute("/authors/3/posts")).toBeNull();
   });
 });

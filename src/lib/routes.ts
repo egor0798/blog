@@ -1,12 +1,13 @@
 /**
  * Единственное место, где описан формат публичных URL.
- * Внутренние пути (`/posts/[id]`) наружу не отдаются — см. next.config.ts.
+ * Внутренние пути (`/posts/[id]`) наружу не отдаются — см. src/proxy.ts.
  */
 export const routes = {
   home: () => "/",
   homePage: (page: number) => (page <= 1 ? "/" : `/?page=${page}`),
   post: (id: number) => `/post-${id}`,
   comments: (id: number) => `/post-${id}-comments`,
+  author: (id: number) => `/authors/${id}`,
 } as const;
 
 export type PublicRoute = { page: "post" | "comments"; id: number };
@@ -43,4 +44,12 @@ export function parsePostId(raw: string): number | null {
   if (!/^\d+$/.test(raw)) return null;
   const id = Number(raw);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+const AUTHOR_RE = /^\/authors\/(\d+)\/?$/;
+
+/** `/authors/3` → 3. Обычный динамический маршрут App Router, без rewrite. */
+export function matchAuthorRoute(pathname: string): number | null {
+  const m = AUTHOR_RE.exec(pathname);
+  return m ? Number(m[1]) : null;
 }

@@ -2,7 +2,7 @@ import "server-only";
 
 import { cacheLife, cacheTag } from "next/cache";
 import { API_URL } from "./config";
-import type { Comment, NewComment, Post, PostsPage } from "./types";
+import type { Comment, NewComment, Post, PostsPage, User } from "./types";
 
 export const POSTS_PER_PAGE = 12;
 
@@ -103,4 +103,49 @@ export async function createComment(
     body: JSON.stringify({ ...data, postId }),
   });
   return (await res.json()) as Comment;
+}
+
+/* ------------------------------------------------------------------ */
+/* Авторы (сверх ТЗ): GET /users, /users/{id}, /posts?userId={id}      */
+/* ------------------------------------------------------------------ */
+
+/** GET /users — 10 авторов, нужен для имён в ленте и generateStaticParams. */
+export async function getUsers(): Promise<User[]> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("users");
+
+  const res = await request("/users");
+  return (await res.json()) as User[];
+}
+
+/** GET /users/{id}. Возвращает null, если автора нет (404). */
+export async function getUser(id: number): Promise<User | null> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(`user-${id}`);
+
+  try {
+    const res = await request(`/users/${id}`);
+    return (await res.json()) as User;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** GET /posts?userId={id} */
+export async function getPostsByUser(userId: number): Promise<Post[]> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("posts", `user-${userId}-posts`);
+
+  const res = await request(`/posts?userId=${userId}`);
+  return (await res.json()) as Post[];
+}
+
+/** id → имя автора; если /users недоступен, лента работает без имён. */
+export async function getAuthorNames(): Promise<Map<number, string>> {
+  const users = await getUsers().catch(() => []);
+  return new Map(users.map((u) => [u.id, u.name]));
 }
