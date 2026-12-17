@@ -100,9 +100,36 @@ test.describe("navigation polish", () => {
     const cards = page.getByRole("main").getByRole("listitem");
     await expect(cards).toHaveCount(24);
 
-    await page.getByRole("link", { name: "Show More" }).scrollIntoViewIfNeeded();
+    // Ждём гидрации: до неё подписки на прокрутку ещё нет.
+    await expect(page.getByRole("link", { name: "Show More" })).toHaveAttribute("data-auto-load", "ready");
+    // Настоящий ввод пользователя — прокрутка колесом. (Синтетический End
+    // в мобильной эмуляции иногда не прокручивает страницу.)
+    await page.mouse.move(100, 300);
+    await page.mouse.wheel(0, 10_000);
     await expect(page).toHaveURL(/\/\?page=3$/);
     await expect(cards).toHaveCount(36);
+  });
+
+  test("auto-load ignores scrolling the user didn't do", async ({ page }) => {
+    // Программная прокрутка (как восстановление позиции при «Назад»)
+    // не должна сама подгружать ленту.
+    await page.goto("/?page=2");
+    const cards = page.getByRole("main").getByRole("listitem");
+    await expect(cards).toHaveCount(24);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL(/\/\?page=2$/);
+    await expect(cards).toHaveCount(24);
+  });
+
+  test("auto-load never overrides a click on a post near the end", async ({ page }) => {
+    await page.goto("/?page=2");
+    await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(24);
+    // Карточка в последнем ряду: рядом с ней Show More уже в зоне подгрузки.
+    await page.getByRole("link", { name: /#23/ }).click();
+    await expect(page).toHaveURL(/\/post-23$/);
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL(/\/post-23$/);
   });
 
   test("the first page does not auto-load", async ({ page }) => {
